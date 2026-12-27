@@ -175,9 +175,9 @@ joints:
   model: XL430-W250
 - id: 14
   joint_name: Arm_shoulder
-  # Wizard position limits; software bounds only, never written to EEPROM.
+  # Software position limits, intersected with device limits; no EEPROM writes.
   # One turn has 4096 counts, whose valid position indices end at 4095.
-  min_position_tick: 2200
+  min_position_tick: 2000
   max_position_tick: 4095
   control_mode: position
   urdf_axis:

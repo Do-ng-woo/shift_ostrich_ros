@@ -18,13 +18,27 @@ from mjlab.tasks.shift_ostrich.free_walking.j146_rl.action import (
 from mjlab.tasks.shift_ostrich.free_walking.j146_rl.action import REFERENCE, ROOT
 
 from .contract import DT, LOWER, MODEL_FINGERPRINT, READY
-from .policy import CONTRACT, OBS_DIM, Policy
+from .policy import CONTRACT, GROUND_CONTRACT, OBS_DIM, Policy
 
 
 def export(checkpoint, output):
   loaded = torch.load(checkpoint, map_location="cpu", weights_only=False)
   info = loaded.get("infos") or {}
-  if SOURCE_CONTRACT != CONTRACT or info.get("j146_contract") != CONTRACT:
+  ground = "ground_contract" in info
+  if SOURCE_CONTRACT != CONTRACT:
+    raise ValueError("J146 source contract changed")
+  if ground:
+    from mjlab.tasks.shift_ostrich.free_walking.j146_ground_rl.action import (
+      contract as ground_contract,
+    )
+
+    if (
+      ground_contract() != GROUND_CONTRACT
+      or info["ground_contract"] != GROUND_CONTRACT
+      or info.get("parent_contract") != CONTRACT
+    ):
+      raise ValueError("Not the supported J146 ground deployment contract")
+  elif info.get("j146_contract") != CONTRACT:
     raise ValueError("Not the frozen J146 deployment contract")
   state = loaded["actor_state_dict"]
   keys = sorted(
@@ -35,15 +49,32 @@ def export(checkpoint, output):
   biases = [state[k.replace("weight", "bias")].numpy().astype(np.float32) for k in keys]
   with np.load(ROOT / "trajectory.npz", allow_pickle=False) as archive:
     nominal = archive["action"][:, 0].copy()
+  negative = np.asarray(REFERENCE["negative_scale"], np.float32)
+  positive = np.asarray(REFERENCE["positive_scale"], np.float32)
+  ready = np.asarray(READY, np.float32).copy()
+  metadata = dict(j146_contract=np.asarray(CONTRACT))
+  if ground:
+    lean = float(info["lean_deg"])
+    # Match GroundAction.reference_action: decode, shift ankles, encode, clip.
+    delta = nominal * np.where(nominal < 0, negative, positive)
+    delta[:, [4, 9]] -= np.deg2rad(lean)
+    nominal = np.clip(delta / np.where(delta < 0, negative, positive), -1, 1)
+    ready[[4, 9]] -= np.deg2rad(lean)
+    metadata = dict(
+      ground_contract=np.asarray(GROUND_CONTRACT),
+      parent_contract=np.asarray(CONTRACT),
+      lean_deg=np.asarray(lean),
+      delay_stage=np.asarray(info["delay_stage"]),
+    )
   payload = dict(
-    j146_contract=np.asarray(CONTRACT),
+    **metadata,
     model_fingerprint=np.asarray(MODEL_FINGERPRINT),
     actor_joint_names=np.asarray(LOWER),
     policy_dt=np.asarray(DT),
-    ready=np.asarray(READY, np.float32),
+    ready=ready,
     nominal=nominal,
-    negative_scale=np.asarray(REFERENCE["negative_scale"], np.float32),
-    positive_scale=np.asarray(REFERENCE["positive_scale"], np.float32),
+    negative_scale=negative,
+    positive_scale=positive,
     residual_budget=np.asarray(info["residual_budget"]),
     dr_strength=np.asarray(info["dr_strength"]),
     obs_mean=state["obs_normalizer._mean"].numpy(),
@@ -75,7 +106,8 @@ def export(checkpoint, output):
   finally:
     temporary.unlink(missing_ok=True)
   print(
-    f"J146 export: 270 -> 10; budget={policy.budget}; DR={policy.progress}; "
+    f"{policy.label} export: 270 -> 10; lean={policy.lean_deg:g}deg; "
+    f"budget={policy.budget}; DR={policy.progress}; "
     f"max action error={error:.3g}; {output}"
   )
 

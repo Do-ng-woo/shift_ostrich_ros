@@ -71,7 +71,11 @@ class ReadyPosturePublisher(Node):
             rclpy.spin_once(self, timeout_sec=0.05)
         self.publisher_.publish(self.message)
         if not self.publisher_.wait_for_all_acked(Duration(seconds=2.0)):
-            raise RuntimeError('READY publication was not acknowledged')
+            self.get_logger().warning(
+                'READY transport acknowledgment timed out; the command may already '
+                'be executing. Do not resend automatically. Actual joint feedback '
+                'must confirm posture completion.'
+            )
         self.get_logger().info(
             'Sent READY: hip -50°, knee +60°, ankle -30° on both legs '
             '(pelvis 20° forward from the saved READY); '

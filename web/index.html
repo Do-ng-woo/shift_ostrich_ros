@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShiftOstrich · Control</title>
+<style>
+:root{color-scheme:dark;--bg:#101316;--panel:#191e23;--line:#303940;--text:#eaf0f4;--muted:#9ba8b1;--accent:#d2f76c;--red:#ff8383}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:32px 24px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}.brand{font-size:24px;font-weight:750;letter-spacing:-.8px}.brand small{font-size:12px;letter-spacing:2px;font-weight:500;color:var(--muted);display:block}#badge{border:1px solid var(--line);border-radius:30px;padding:7px 15px;font-size:13px}h1{font-size:29px;margin:0 0 7px;letter-spacing:-1px}h2{font-size:18px;margin:0 0 16px}p{margin:0 0 18px;color:var(--muted)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:24px}.number{font:12px monospace;color:var(--accent);display:block;margin-bottom:8px}.wide{grid-column:1/-1}.actions{display:flex;flex-wrap:wrap;gap:10px}button,input,select{font:inherit}button{border:1px solid #46535c;border-radius:9px;padding:11px 17px;background:#273039;color:var(--text);cursor:pointer;font-weight:650;transition:background .15s}button:hover:enabled{background:#36424c}button:disabled{opacity:.35;cursor:not-allowed}.primary{color:#172008;background:var(--accent);border-color:var(--accent)}.primary:hover:enabled{background:#e1ff97}.danger{color:var(--red);border-color:#79484b;background:#2e2024}.top-stop{padding:9px 15px}label{display:block;color:var(--muted);font-size:13px;margin-bottom:7px}select,input[type=text]{width:100%;padding:10px;background:#10161b;border:1px solid #3e4b54;color:var(--text);border-radius:8px;margin-bottom:14px}label.check{display:flex;align-items:center;gap:8px;margin:0 0 18px}.hint{font-size:12px;margin-top:13px;margin-bottom:0}.walk-card{display:grid;grid-template-columns:1fr 220px;gap:26px}.walk-key{width:180px;min-height:140px;font-size:40px;touch-action:none;user-select:none;-webkit-user-select:none;background:#202a31;margin:auto;display:block}.walk-key small{display:block;font-size:13px;color:var(--muted)}.walk-key.active{background:var(--accent);color:#172008;border-color:var(--accent);box-shadow:0 0 0 5px #d2f76c16}.walk-key.active small{color:#364725}.metrics{display:flex;gap:24px;margin-top:17px;color:var(--muted);font-size:12px}.metrics b{display:block;color:var(--text);font-size:17px}#message{border-left:3px solid var(--accent);padding:10px 15px;margin:0 0 20px;background:#1a231d;border-radius:0 8px 8px 0;color:#d5e5d3}#message.error{border-color:var(--red);background:#2b1f24;color:#ffd0d0}details{margin-top:20px}summary{cursor:pointer;color:var(--muted);font-size:13px}pre{max-height:240px;overflow:auto;background:#0c1013;border:1px solid var(--line);padding:15px;border-radius:8px;font:12px/1.7 monospace;white-space:pre-wrap;overflow-wrap:anywhere}.hidden{display:none}footer{font-size:12px;color:var(--muted);margin-top:20px}kbd{background:#303c43;border:1px solid #52626c;padding:1px 7px;border-radius:5px;color:var(--text)}@media(max-width:720px){main{padding:20px 15px}.grid{grid-template-columns:1fr}.walk-card{grid-template-columns:1fr}.card{padding:20px}.walk-key{min-height:110px;width:100%}.brand{font-size:20px}.metrics{gap:15px}h1{font-size:25px}}
+</style>
+</head>
+<body><main>
+<header><div class="brand">ShiftOstrich<small>ROBOT CONTROL</small></div><div class="actions"><span id="badge">연결 안 됨</span><button id="emergency" class="danger top-stop">정지 · 자세 유지</button></div></header>
+<h1>연결하고, 준비하고, 움직이기.</h1><p>하드웨어 연결부터 자세 전환과 전진 보행까지 한 화면에서.</p>
+<div id="message" role="status">상태를 확인하고 있습니다.</div>
+<div class="grid">
+<section class="card"><span class="number">01 / CONNECT</span><h2>하드웨어 연결</h2>
+<label for="port">OpenCR USB 포트</label><select id="port"><option value="">USB 장치를 연결해 주세요</option></select>
+<label class="check"><input id="flash" type="checkbox">펌웨어 다시 업로드</label>
+<div class="actions"><button id="connect" class="primary">하드웨어 연결</button><button id="disconnect">연결 해제 · 토크 OFF</button></div>
+<p class="hint">펌웨어 확인 → 필요 시 업로드 → 브릿지 연결. 로봇을 지지한 상태에서 연결·해제해 주세요.</p>
+<div class="metrics"><div>몸통 기울기<b id="tilt">—</b></div><div>관절 피드백<b id="joint-age">—</b></div><div>IMU 피드백<b id="imu-age">—</b></div></div>
+</section>
+<section class="card"><span class="number">02 / POSTURE</span><h2>준비 자세와 변신</h2>
+<p>연결 후 READY를 실행합니다. 변신과 역변신은 각각 약 20초가 걸립니다.</p>
+<div class="actions"><button id="ready" class="primary">READY</button><button id="transform">변신 → 바이크</button><button id="revert">역변신 → READY</button></div>
+<p class="hint">보행 모드에서 READY를 누르면 정책용 READY로 복귀한 뒤 일반 READY로 이동합니다.</p>
+</section>
+<section class="card wide walk-card"><div><span class="number">03 / WALK</span><h2>학습 정책으로 전진</h2>
+<label for="policy">정책 파일 (.npz / .pt)</label><input id="policy" type="text" spellcheck="false" placeholder="정책 파일 경로">
+<div class="actions"><button id="prepare-policy" class="primary">보행 준비</button></div>
+<p class="hint">일반 READY에서 보행 준비를 누른 뒤 <kbd>W</kbd> 또는 <kbd>↑</kbd>를 누르고 있으면 전진합니다. 키를 놓거나 창을 벗어나면 짧은 전환 후 정책용 READY로 돌아옵니다. 복귀가 끝난 뒤 새로 눌러 출발하세요.</p>
+</div><div><button id="forward" class="walk-key" aria-label="누르는 동안 전진">↑<small>누르는 동안 전진</small></button><p class="hint" style="text-align:center">키보드 · 마우스 · 터치</p></div></section>
+</div>
+<details><summary>실행 로그</summary><pre id="logs">로그 대기 중</pre></details>
+<footer id="footer">Esc는 즉시 정지하며 토크를 유지합니다. 정지 후에는 연결을 다시 시작해 주세요.</footer>
+</main>
+<script>
+const token='__CONTROL_TOKEN__';
+const el=id=>document.getElementById(id);
+let state=null, held=false, sourceKeys=new Set(), sequence=Date.now()*1000, heartbeat=null, portSignature='';
+const names={offline:'연결 안 됨',connected:'연결됨',ready:'READY',bike:'바이크',preparing:'보행 준비 중',policy_ready:'보행 READY',walking:'전진 중',stopping:'보행 정리 중',returning:'READY 복귀 중',fault:'정지 / 오류',waiting_feedback:'피드백 대기'};
+async function api(action,data={}){
+ const response=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':token},body:JSON.stringify(data),keepalive:action==='drive'});
+ const result=await response.json();if(!response.ok)throw Error(result.error||'요청 실패');return result;
+}
+function notify(message,error=false){el('message').textContent=message;el('message').classList.toggle('error',error)}
+function sendDrive(pressed,event){return api('drive',{pressed,event,sequence:++sequence}).catch(error=>{release();notify(error.message,true)})}
+function release(){sourceKeys.clear();if(heartbeat!==null){clearInterval(heartbeat);heartbeat=null}if(held){held=false;el('forward').classList.remove('active');sendDrive(false,'release')}}
+function press(source){
+ if(!state||state.busy||!['policy_ready','walking'].includes(state.state))return;
+ sourceKeys.add(source);if(held)return;held=true;el('forward').classList.add('active');
+ sendDrive(true,'press');heartbeat=setInterval(()=>{if(held)sendDrive(true,'heartbeat')},75);
+}
+function releaseSource(source){sourceKeys.delete(source);if(!sourceKeys.size)release()}
+for(const id of ['connect','disconnect','ready','transform','revert'])el(id).onclick=async()=>{
+ release();try{await api(id,{port:el('port').value,flash:el('flash').checked});notify('작업을 시작합니다.')}catch(e){notify(e.message,true)}
+};
+el('prepare-policy').onclick=async()=>{release();try{await api('policy',{policy:el('policy').value});notify('보행 자세를 준비합니다.')}catch(e){notify(e.message,true)}};
+el('emergency').onclick=async()=>{release();try{await api('emergency');notify('정지 요청을 보냈습니다.',true)}catch(e){notify(e.message,true)}};
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'){event.preventDefault();el('emergency').click();return}
+ if(['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))return;
+ const key=event.key.toLowerCase();if(key==='w'||key==='arrowup'){event.preventDefault();if(!event.repeat)press(key)}
+});
+document.addEventListener('keyup',event=>{const key=event.key.toLowerCase();if(key==='w'||key==='arrowup'){event.preventDefault();releaseSource(key)}});
+el('forward').addEventListener('pointerdown',event=>{event.preventDefault();el('forward').setPointerCapture(event.pointerId);press('pointer')});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])el('forward').addEventListener(type,()=>releaseSource('pointer'));
+window.addEventListener('blur',release);window.addEventListener('pagehide',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+async function refresh(){
+ try{
+  const response=await fetch('/api/status',{cache:'no-store'});if(!response.ok)throw Error('상태 조회 실패');state=await response.json();
+  el('badge').textContent=(state.demo?'미리보기 · ':'')+(state.busy?'동작 중':names[state.state]||state.state);
+  if(held&&(state.busy||!['policy_ready','walking'].includes(state.state)))release();
+  notify(state.message,state.error||state.state==='fault');
+  const busy=Boolean(state.busy),online=state.state!=='offline';
+  el('connect').disabled=busy||online;el('disconnect').disabled=busy||!online;
+  el('ready').disabled=busy||!online||['bike','fault','waiting_feedback'].includes(state.state);
+  el('transform').disabled=busy||!['ready','policy_ready'].includes(state.state);
+  el('revert').disabled=busy||state.state!=='bike';
+  el('prepare-policy').disabled=busy||state.state!=='ready'||state.policy_active;
+  el('forward').disabled=busy||!['policy_ready','walking'].includes(state.state);
+  el('emergency').disabled=!online;
+  const signature=JSON.stringify(state.ports);if(signature!==portSignature){
+   const selected=el('port').value;el('port').replaceChildren();
+   for(const p of state.ports){const option=new Option(p.label,p.path);el('port').add(option)}
+   if(!state.ports.length)el('port').add(new Option(state.demo?'미리보기 OpenCR':'USB 장치를 연결해 주세요',''));
+   if(state.ports.some(p=>p.path===selected))el('port').value=selected;
+   else{const preferred=state.ports.find(p=>p.opencr);if(preferred)el('port').value=preferred.path}
+   portSignature=signature;
+  }
+  if(!el('policy').value&&state.policy_path)el('policy').value=state.policy_path;
+  el('tilt').textContent=state.tilt_deg==null?'—':state.tilt_deg.toFixed(1)+'°';
+  for(const [id,value] of [['joint-age',state.joint_age_ms],['imu-age',state.imu_age_ms]])el(id).textContent=value==null?'—':value+' ms';
+  el('logs').textContent=state.logs.join('\n')||'로그 대기 중';
+  if(state.demo)el('footer').textContent='미리보기 모드입니다. USB 포트를 열거나 펌웨어·모터 명령을 보내지 않습니다.';
+ }catch(e){release();notify('서버 연결이 끊겼습니다. 키 입력을 해제했습니다.',true);el('forward').disabled=true}
+ setTimeout(refresh,200);
+}
+refresh();
+</script>
+</body></html>

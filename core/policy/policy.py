@@ -7,6 +7,7 @@ import numpy as np
 from .contract import DT, LOWER, MODEL_FINGERPRINT, READY
 
 CONTRACT = "e8ec756f378b5cb0f76fca783c9401a08231ca93c0110ad2454750f0799cd511"
+GROUND_CONTRACT = "1b775d9bf1996a4719728013aa8780b1423e9b8eb3704d2b3100fdcc0a2c4dea"
 OBS_DIM = 270
 READY = np.asarray(READY, np.float32)
 
@@ -59,15 +60,23 @@ class Policy:
 
   def __init__(self, path):
     with np.load(path, allow_pickle=False) as b:
-      for key, expected in (
-        ("j146_contract", CONTRACT),
-        ("model_fingerprint", MODEL_FINGERPRINT),
-      ):
+      self.ground = "ground_contract" in b
+      contracts = (
+        (("ground_contract", GROUND_CONTRACT), ("parent_contract", CONTRACT))
+        if self.ground else (("j146_contract", CONTRACT),)
+      )
+      for key, expected in (*contracts, ("model_fingerprint", MODEL_FINGERPRINT)):
         if str(b[key]) != expected:
           raise ValueError(f"J146 deployment mismatch: {key}")
       if tuple(b["actor_joint_names"]) != LOWER or not np.isclose(b["policy_dt"], DT):
         raise ValueError("J146 joint order or period mismatch")
-      np.testing.assert_allclose(b["ready"], READY, atol=1e-7)
+      self.lean_deg = float(b["lean_deg"]) if self.ground else 0.0
+      self.delay_stage = float(b["delay_stage"]) if self.ground else 0.0
+      if not 0 <= self.lean_deg <= 8 or not 0 <= self.delay_stage <= 1:
+        raise ValueError("Invalid ground preparation or delay metadata")
+      self.ready = READY.copy()
+      self.ready[[4, 9]] -= np.deg2rad(self.lean_deg)
+      np.testing.assert_allclose(b["ready"], self.ready, atol=1e-7)
       self.budget = float(b["residual_budget"])
       self.progress = float(b["dr_strength"])
       self.nominal = b["nominal"].copy()
@@ -78,6 +87,8 @@ class Policy:
       self.weights = [b[f"weight_{i}"].copy() for i in range(int(b["layer_count"]))]
       self.biases = [b[f"bias_{i}"].copy() for i in range(len(self.weights))]
     self.width, self.stride, self.speed = 0.0, 1.0, 0.03
+    if self.ground:
+      self.label, self.log_prefix = "J146 Ground PPO", "j146_ground"
     if not 0 < self.budget <= 0.2 or not 0 <= self.progress <= 1:
       raise ValueError("Invalid J146 correction budget or DR metadata")
     if self.nominal.shape != (400, 10) or np.max(np.abs(self.nominal)) > 1.00001:
@@ -124,3 +135,8 @@ class Policy:
     # Motor transport, gains and response are the real plant. Do not apply the
     # simulation's fitted motor response again on the hardware command stream.
     return READY + combined * np.where(combined < 0, self.negative, self.positive)
+
+  def reference_for_pose(self, pose):
+    """Ground preparation observation and command use the original READY offset."""
+    delta = np.asarray(pose, np.float32) - READY
+    return np.clip(delta / np.where(delta < 0, self.negative, self.positive), -1, 1)

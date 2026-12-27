@@ -18,13 +18,14 @@ from rclpy.node import Node
 from rclpy.parameter_client import AsyncParameterClient
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Imu, JointState
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from .contract import ARMS, DT, LOWER
 from .imu import ImuTransform, quaternion_to_matrix
-from .policy import READY, History, Policy, nominal_index, phase
+from .keyboard import HoldInput, ready_blend, stop_step
+from .policy import History, Policy, nominal_index, phase
 
 TOPIC = "/joint_trajectory_controller/joint_trajectory"
 AUX_JOINTS = (*ARMS, "L_wheel", "R_wheel")
@@ -81,6 +82,7 @@ class PolicyNode(Node):
     self.initial_yaw = None
     self.args = args
     self.policy = Policy(args.policy)
+    self.ready_target = self.policy.ready.copy()
     self.q = self.dq = self.gravity = self.gyro = None
     self.joint_time = self.imu_time = 0.0
     self.aux_positions = {}
@@ -91,6 +93,12 @@ class PolicyNode(Node):
     self.ready = False
     self.ready_within_since = None
     self.running = False
+    self.hold_input = HoldInput()
+    self.return_requested = False
+    self.return_after_step = None
+    self.return_started = None
+    self.return_initial = None
+    self.return_within_since = None
     self.episode_step = 0
     self.last_action = np.zeros(10, np.float32)
     self.history = History()
@@ -111,6 +119,15 @@ class PolicyNode(Node):
     )
     self.create_service(Trigger, "/ch_policy/start", self.start_policy)
     self.create_service(Trigger, "/ch_policy/stop", self.stop_policy)
+    self.create_service(Trigger, "/ch_policy/ready", self.return_ready_service)
+    if args.web_control:
+      self.create_subscription(Bool, "/ch_policy/forward_hold", self.on_forward_hold, 1)
+    self.status_pub = self.create_publisher(
+      String,
+      "/ch_policy/status",
+      QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+    )
+    self.create_timer(0.1, self.publish_status)
     self.client = AsyncParameterClient(self, "/dxl_joint_state_bridge")
     self.interface_valid = False
     self.interface_checked = 0.0
@@ -133,11 +150,15 @@ class PolicyNode(Node):
       self.limits[motor["joint_name"]] = (min(values), max(values))
     if set(self.limits) != set(LOWER):
       raise ValueError("Hardware mapping missing policy lower joints")
-    self.check_limits(READY)
+    self.check_limits(self.ready_target)
+    for residual in (-np.ones(10), np.ones(10)):
+      for nominal in self.policy.nominal:
+        self.check_limits(self.policy.target(nominal, residual))
     args.log_dir.mkdir(parents=True, exist_ok=True)
     prefix = getattr(self.policy, "log_prefix", "ch_v2")
     self.log = (args.log_dir / f"{prefix}_{time.time_ns()}.csv").open("w", newline="")
     self.writer = csv.writer(self.log)
+    self.log_rows = 0
     self.writer.writerow(
       [
         "time",
@@ -153,6 +174,8 @@ class PolicyNode(Node):
         *[f"gyro/{a}" for a in "xyz"],
         *[f"dq/{j}" for j in LOWER],
         *[f"measured/{j}" for j in AUX_JOINTS],
+        "joint_age_ms",
+        "imu_age_ms",
       ]
     )
     self.timer = self.create_timer(DT, self.cycle)
@@ -160,6 +183,7 @@ class PolicyNode(Node):
       f"{getattr(self.policy, 'label', 'J146')} width={self.policy.width:.3f} rad; "
       f"curriculum={self.policy.progress:.2f}; "
       f"command={self.policy.speed:.3f} m/s; playback={args.playback_speed:.2f}x; "
+      f"forward lean={self.policy.lean_deg:g}deg; "
       f"arm={args.arm}. Waiting for live feedback."
     )
 
@@ -173,6 +197,51 @@ class PolicyNode(Node):
       self.stop(
         "Hardware bridge latched fault; READY/policy blocked: " + json.dumps(value)
       )
+
+  def on_forward_hold(self, msg):
+    self.hold_input.events.put((bool(msg.data), time.monotonic()))
+
+  def publish_status(self):
+    state = (
+      "fault"
+      if self.stopped
+      else "returning"
+      if self.return_started is not None
+      else "stopping"
+      if self.return_requested
+      else "walking"
+      if self.running
+      else "ready"
+      if self.ready
+      else "preparing"
+    )
+    self.status_pub.publish(
+      String(
+        data=json.dumps(
+          dict(
+            state=state,
+            policy=self.policy.label,
+            forward_lean_deg=self.policy.lean_deg,
+            phase_time=self.episode_step * DT * self.args.playback_speed,
+            fault=self.hardware_fault,
+            preview=not self.args.arm,
+          )
+        )
+      )
+    )
+
+  def return_ready_service(self, request, response):
+    response.success = not self.stopped
+    response.message = (
+      "Returning to policy READY"
+      if self.running
+      else "Waiting at/preparing policy READY"
+    )
+    if self.stopped:
+      response.message = "Fault latched; automatic READY return is blocked"
+    else:
+      self.request_ready_return()
+    return response
 
   def startup_wait_reason(self, now, interface):
     reasons = []
@@ -250,7 +319,7 @@ class PolicyNode(Node):
     rotation = quaternion_to_matrix(self.imu_transform.orientation(quat))
     self.yaw = math.atan2(rotation[1, 0], rotation[0, 0])
     if self.bias is None:
-      if np.linalg.norm(self.gyro) > 0.35 or (
+      if np.linalg.norm(self.gyro) > 0.50 or (
         self.dq is not None and np.max(np.abs(self.dq)) > 0.15
       ):
         self.gyro_samples.clear()
@@ -312,18 +381,24 @@ class PolicyNode(Node):
     if self.yaw is None:
       self.stop("No valid IMU heading; J146 start blocked")
       return
-    self.initial_yaw = self.yaw
+    if not self.policy.ground:
+      self.initial_yaw = self.yaw
+      self.last_action.fill(0)
+      self.history = History()
     self.running = True
     self.episode_step = 0
-    self.last_action.fill(0)
-    self.history = History()
     self.last_cycle = None
     self.get_logger().warn("policy READY verified; starting policy at phase time 0")
 
   def start_policy(self, request, response):
+    if self.args.web_control:
+      response.success = False
+      response.message = "Keyboard mode: hold W / Up in the control window"
+      return response
     if self.ready and not self.stopped and not self.running:
       if (
-        np.max(np.abs(self.q - READY)) > np.deg2rad(8) or np.max(np.abs(self.dq)) > 0.15
+        np.max(np.abs(self.q - self.ready_target)) > np.deg2rad(8)
+        or np.max(np.abs(self.dq)) > 0.15
       ):
         response.success = False
         response.message = "Robot is no longer settled at policy READY"
@@ -342,7 +417,7 @@ class PolicyNode(Node):
     if elapsed < self.args.ready_time:
       return
     settled = (
-      np.max(np.abs(self.q - READY)) <= np.deg2rad(8)
+      np.max(np.abs(self.q - self.ready_target)) <= np.deg2rad(8)
       and np.max(np.abs(self.dq)) <= 0.15
     )
     if not settled:
@@ -354,12 +429,65 @@ class PolicyNode(Node):
       and now - self.ready_within_since >= self.args.ready_settle_time
     ):
       self.ready = True
-      if self.args.start_after_ready:
+      if self.args.start_after_ready and not self.args.web_control:
         self.begin_policy()
       else:
-        self.get_logger().warn("READY verified. Call /ch_policy/start to walk.")
+        self.get_logger().warn(
+          "READY verified. Hold forward in the control window to walk."
+          if self.args.web_control
+          else "READY verified. Call /ch_policy/start to walk."
+        )
     elif elapsed > self.args.ready_time + 10:
       self.stop("policy READY did not settle within 10 seconds; policy not started")
+
+  def request_ready_return(self):
+    if self.return_requested or self.return_started is not None or not self.running:
+      return
+    self.return_requested = True
+    self.return_after_step = stop_step(
+      self.policy, self.episode_step, self.args.playback_speed
+    )
+    self.get_logger().warn(
+      "Forward released; finishing reference phase and returning to policy READY"
+    )
+
+  def returning_target(self, now):
+    if self.return_started is None:
+      self.return_started = now
+      self.return_initial = self.last_target.copy()
+      self.running = False
+      self.ready = False
+      self.return_requested = False
+    elapsed = now - self.return_started
+    target = ready_blend(
+      self.return_initial, self.ready_target, elapsed, self.args.return_time
+    )
+    settled = (
+      elapsed >= self.args.return_time
+      and np.max(np.abs(self.q - self.ready_target)) <= np.deg2rad(8)
+      and np.max(np.abs(self.dq)) <= 0.15
+    )
+    if not settled:
+      self.return_within_since = None
+    elif self.return_within_since is None:
+      self.return_within_since = now
+    if (
+      self.return_within_since is not None
+      and now - self.return_within_since >= self.args.ready_settle_time
+    ):
+      self.ready = True
+      self.return_started = None
+      self.return_after_step = None
+      self.return_within_since = None
+      self.history = History()
+      self.last_action.fill(0)
+      self.initial_yaw = self.yaw
+      self.get_logger().warn(
+        "Returned to policy READY; release and press W / Up to start again"
+      )
+    elif elapsed > self.args.return_time + 10:
+      self.stop("Return to READY did not settle; holding last target")
+    return target
 
   def stop_policy(self, request, response):
     self.stop("Operator stop; holding last target")
@@ -386,10 +514,11 @@ class PolicyNode(Node):
       self.pub.publish(msg)
     self.last_target = target.copy()
 
-  def walking_target(self, t):
+  def walking_target(self, t, nominal=None):
     if self.yaw is None or self.initial_yaw is None:
       raise ValueError("J146 heading not initialized")
-    nominal = self.policy.nominal[nominal_index(round(t / DT))]
+    if nominal is None:
+      nominal = self.policy.nominal[nominal_index(round(t / DT))]
     relative_yaw = self.yaw - self.initial_yaw
     obs = self.history.append(
       self.q,
@@ -414,6 +543,11 @@ class PolicyNode(Node):
     interface = self.check_interface(now)
     if self.stopped:
       return
+    if self.args.web_control:
+      self.hold_input.poll(now)
+      if self.hold_input.emergency:
+        self.stop("Keyboard emergency stop; holding last target")
+        return
     if self.q is None or self.gravity is None or self.bias is None or not interface:
       if self.ready_started is not None:
         self.stop("Hardware interface or sensor stream lost")
@@ -433,7 +567,11 @@ class PolicyNode(Node):
     if tilt > self.args.max_tilt:
       self.stop(f"Tilt stop: {tilt:.1f} deg")
       return
-    if self.running and self.last_cycle is not None and now - self.last_cycle > 0.06:
+    if (
+      (self.running or self.return_started is not None)
+      and self.last_cycle is not None
+      and now - self.last_cycle > 0.06
+    ):
       self.stop("Policy timing overrun; holding last target")
       return
     self.last_cycle = now
@@ -441,21 +579,63 @@ class PolicyNode(Node):
       self.initial = self.q.copy()
       self.last_target = self.q.copy()
       self.ready_started = now
+      self.initial_yaw = self.yaw
       self.get_logger().warn(
         "Moving to policy READY over "
-        f"{self.args.ready_time:.1f}s: hip -20, knee +40, ankle -20 deg; "
+        f"{self.args.ready_time:.1f}s: hip -20, knee +40, "
+        f"ankle {-20 - self.policy.lean_deg:g} deg; "
         "arms hold measured startup pose"
       )
     elapsed = now - self.ready_started
     zmax = 0.0
-    if not self.ready:
+    if self.args.web_control:
+      if self.running and (self.hold_input.released or not self.hold_input.held):
+        self.request_ready_return()
+      if (
+        self.hold_input.rising
+        and self.ready
+        and not self.running
+        and self.return_started is None
+      ):
+        if (
+          np.max(np.abs(self.q - self.ready_target)) <= np.deg2rad(8)
+          and np.max(np.abs(self.dq)) <= 0.15
+        ):
+          self.begin_policy()
+    if self.return_started is not None or (
+      self.return_requested and self.episode_step >= self.return_after_step
+    ):
+      target = self.returning_target(now)
+      if self.stopped:
+        return
+    elif not self.ready:
       u = np.clip(elapsed / self.args.ready_time, 0, 1)
-      target = self.initial + (READY - self.initial) * (u * u * (3 - 2 * u))
+      target = self.initial + (self.ready_target - self.initial) * (u * u * (3 - 2 * u))
+      if self.policy.ground:
+        try:
+          target, zmax = self.walking_target(
+            0.0, self.policy.reference_for_pose(target)
+          )
+        except ValueError as exc:
+          self.stop(str(exc))
+          return
       self.update_ready(now, elapsed)
       if self.stopped:
         return
     elif not self.running:
-      target = READY.copy()
+      target = self.ready_target.copy()
+      if self.policy.ground:
+        try:
+          candidate, zmax = self.walking_target(
+            0.0, self.policy.reference_for_pose(target)
+          )
+          if not self.args.web_control:
+            target = candidate
+          else:
+            self.last_action.fill(0)
+        except ValueError as exc:
+          self.stop(str(exc))
+          return
     else:
       real_seconds, t = playback_times(self.episode_step, self.args.playback_speed)
       try:
@@ -465,8 +645,11 @@ class PolicyNode(Node):
         return
       self.episode_step += 1
       if self.args.duration > 0 and real_seconds >= self.args.duration:
-        self.stop("Requested duration complete")
-        return
+        if self.args.web_control:
+          self.request_ready_return()
+        else:
+          self.stop("Requested duration complete")
+          return
     maximum_step = 0.12 * (self.args.playback_speed if self.running else 1.0)
     target = self.last_target + np.clip(
       target - self.last_target, -maximum_step, maximum_step
@@ -479,7 +662,15 @@ class PolicyNode(Node):
     self.writer.writerow(
       [
         now,
-        "walking" if self.running else "ready",
+        "returning"
+        if self.return_started is not None
+        else (
+          "stopping"
+          if self.return_requested
+          else "walking"
+          if self.running
+          else "ready"
+        ),
         self.episode_step * DT * self.args.playback_speed,
         tilt,
         zmax,
@@ -491,9 +682,12 @@ class PolicyNode(Node):
         *(self.gyro - self.bias),
         *self.dq,
         *[self.aux_positions.get(j, math.nan) for j in AUX_JOINTS],
+        1000 * (now - self.joint_time),
+        1000 * (now - self.imu_time),
       ]
     )
-    if self.episode_step % 50 == 0:
+    self.log_rows += 1
+    if self.log_rows % 50 == 0:
       self.log.flush()
 
 
@@ -532,7 +726,7 @@ def main():
   parser.add_argument(
     "--duration",
     type=float,
-    default=8.0,
+    default=None,
     help="Real walking seconds, independent of playback speed; 0 means continuous",
   )
   parser.add_argument(
@@ -543,6 +737,17 @@ def main():
     help="Reference/phase playback rate in (0,1]; 0.5 is half speed, control stays 50Hz",
   )
   parser.add_argument("--ready-time", type=float, default=4.0)
+  parser.add_argument(
+    "--web-control",
+    action="store_true",
+    help="Use the local web controller hold-to-walk input",
+  )
+  parser.add_argument(
+    "--return-time",
+    type=float,
+    default=2.0,
+    help="Seconds for the smooth return to policy READY",
+  )
   parser.add_argument(
     "--ready-settle-time",
     type=float,
@@ -558,6 +763,12 @@ def main():
   parser.add_argument("--max-tilt", type=float, default=30.0)
   parser.add_argument("--log-dir", type=Path, default=None)
   args = parser.parse_args()
+  if args.duration is None:
+    args.duration = 0.0 if args.web_control else 8.0
+  if args.web_control and args.start_after_ready:
+    parser.error(
+      "--web-control starts only on a fresh key press; omit --start-after-ready"
+    )
   if args.log_dir is None:
     args.log_dir = args.mjlab_root / "logs/shift_ostrich_hardware"
   if not (
@@ -567,6 +778,8 @@ def main():
     and 0 < args.playback_speed <= 1
     and math.isfinite(args.ready_time)
     and args.ready_time >= 3
+    and math.isfinite(args.return_time)
+    and args.return_time >= 1.0
     and math.isfinite(args.ready_settle_time)
     and args.ready_settle_time >= 0.5
     and 0 < args.sensor_timeout <= 0.25

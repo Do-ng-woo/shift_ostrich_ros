@@ -14,6 +14,8 @@ if(NOT export_result EQUAL 0)
   message(FATAL_ERROR "Could not prepare Fusion export")
 endif()
 install(DIRECTORY meshes worlds DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY web DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY arduino/opencr_dxl_bridge_with_imu DESTINATION share/${PROJECT_NAME}/arduino)
 install(DIRECTORY core DESTINATION share/${PROJECT_NAME}
   PATTERN "__pycache__" EXCLUDE PATTERN "*.pyc" EXCLUDE)
 install(DIRECTORY core DESTINATION lib/${PROJECT_NAME}
@@ -25,5 +27,6 @@ install(FILES launch/gazebo.launch.py launch/display.launch.py launch/transform.
 install(FILES config/rviz_config.rviz config/hardware_rviz.rviz config/controllers.yaml config/hardware.yaml config/teleop.yaml DESTINATION share/${PROJECT_NAME}/config)
 install(DIRECTORY config/motions DESTINATION share/${PROJECT_NAME}/config)
 install(PROGRAMS scripts/j146_policy.py scripts/transform.py scripts/revert.py scripts/ready_posture.py scripts/arm_teleop.py scripts/leader_reader.py scripts/dxl_joint_state_bridge.py scripts/imu_base_tf.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/web_control.py DESTINATION lib/${PROJECT_NAME})
 install(FILES README.md DESTINATION share/${PROJECT_NAME})
 ament_package()

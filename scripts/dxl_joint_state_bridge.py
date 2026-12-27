@@ -349,6 +349,32 @@ class DxlJointStateBridge(Node):
         self.get_logger().info(f"Configured Dynamixel position motors: {names}")
         self.startup_complete = True
         self.create_service(Trigger, '~/gripper_status', self.gripper_status_callback)
+        self.create_service(Trigger, '~/hold', self.hold_position_callback)
+
+    def hold_position_callback(self, request, response):
+        """Cancel motion and latch command inhibition, retaining holding torque."""
+        self.active_trajectory = []
+        self.trajectory_start_time = None
+        sample = getattr(self, 'latest_policy_positions', None)
+        hold_error = None
+        try:
+            if (sample is not None and time.monotonic() - sample[0] <= 0.15
+                    and not getattr(self, 'policy_feedback_fault', False)):
+                self._send_position_map(sample[1], 'operator hold')
+        except Exception as exc:
+            hold_error = str(exc)
+        self.policy_feedback_fault = True
+        snapshot = dict(fault=True, reason='operator_stop', torque_retained=True)
+        if hold_error:
+            snapshot['hold_write_error'] = hold_error
+        self.policy_fault_snapshot = snapshot
+        if hasattr(self, 'policy_fault_pub'):
+            self.policy_fault_pub.publish(String(data=json.dumps(snapshot)))
+        response.success = hold_error is None
+        response.message = 'Motion inhibited; holding torque retained. Restart bridge to unlock.'
+        if hold_error:
+            response.message += ' Hold position write failed: ' + hold_error
+        return response
 
     def _release_bus(self, force_off=False):
         self.port_handler.is_using = False
@@ -682,6 +708,8 @@ class DxlJointStateBridge(Node):
                 )
 
     def trajectory_callback(self, msg: JointTrajectory):
+        if getattr(self, 'policy_feedback_fault', False):
+            return
         trajectory: Trajectory = []
         mapped_names = [name for name in msg.joint_names if name in self.joint_to_motor]
         commanded_names = []
@@ -762,6 +790,8 @@ class DxlJointStateBridge(Node):
             self.get_logger().info("Finished trajectory playback")
 
     def velocity_command_callback(self, msg: Float64MultiArray):
+        if getattr(self, 'policy_feedback_fault', False):
+            return
         if len(msg.data) < len(self.velocity_motors):
             self.get_logger().error(
                 f"Wheel command has {len(msg.data)} values, but "
@@ -863,7 +893,14 @@ class DxlJointStateBridge(Node):
             for motor in self.all_motors:
                 if not self.policy_state_reader.addParam(motor.id):
                     raise RuntimeError(f"Cannot add feedback ID {motor.id}")
-            self.policy_fault_timer = self.create_timer(1.0, self.policy_fault_callback)
+            # Scan one motor per callback, completing a round each second.
+            # A full 14-motor scan used to block commands, IMU and feedback.
+            self.policy_fault_index = 0
+            self.policy_fault_timer = self.create_timer(
+                1.0 / max(1, len(self.position_motors)), self.policy_fault_callback)
+            self.get_logger().info(
+                f"Policy fault monitor: staggered single-motor reads; "
+                f"{len(self.position_motors)} motors checked per second")
         self.present_joint_state_timer = self.create_timer(
             1.0 / rate_hz,
             self.present_joint_state_callback,
@@ -875,42 +912,47 @@ class DxlJointStateBridge(Node):
     def policy_fault_callback(self):
         # Latch a fault by withdrawing complete feedback. The policy then stops
         # issuing targets; the bridge holds its last goal until operator action.
-        if self.policy_feedback_fault:
+        if self.policy_feedback_fault or not self.position_motors:
             return
-        for motor in self.position_motors:
-            error, comm, packet_error = self.packet_handler.read1ByteTxRx(
-                self.port_handler, motor.id, ADDR_HARDWARE_ERROR_STATUS)
-            torque, torque_comm, torque_error = self.packet_handler.read1ByteTxRx(
-                self.port_handler, motor.id, ADDR_TORQUE_ENABLE)
-            if (comm != COMM_SUCCESS or packet_error or error or
-                    torque_comm != COMM_SUCCESS or torque_error or torque != 1):
-                self.policy_feedback_fault = True
-                snapshot = {
-                    'fault': True, 'motor_id': motor.id,
-                    'joint': getattr(motor, 'joint_name', 'unknown'),
-                    'hardware_error': int(error) if comm == COMM_SUCCESS else None,
-                    'error_flags': [name for bit,name in HARDWARE_ERROR_BITS.items()
-                                    if comm == COMM_SUCCESS and error & (1 << bit)],
-                    'torque': int(torque) if torque_comm == COMM_SUCCESS else None,
-                    'error_read_comm': int(comm), 'error_read_packet': int(packet_error),
-                    'torque_read_comm': int(torque_comm), 'torque_read_packet': int(torque_error),
-                }
-                # Read-only evidence; never reboot, clear errors or re-enable torque.
-                for name,address,size in (('voltage_raw',144,2), ('temperature_c',146,1),
-                                           ('position_tick',132,4), ('goal_tick',116,4)):
-                    try:
-                        value,result,alert = getattr(self.packet_handler, f'read{size}ByteTxRx')(
-                            self.port_handler,motor.id,address)
-                        snapshot[name] = int(value) if result == COMM_SUCCESS else None
-                    except Exception:
-                        snapshot[name] = None
-                self.policy_fault_snapshot = snapshot
-                message = json.dumps(snapshot)
-                self.get_logger().error('Hardware feedback latched OFF: ' + message)
-                pub = getattr(self, 'policy_fault_pub', None)
-                if pub is not None:
-                    pub.publish(String(data=message))
-                return
+        index = self.policy_fault_index % len(self.position_motors)
+        self.policy_fault_index = (index + 1) % len(self.position_motors)
+        motor = self.position_motors[index]
+        # Torque (64) and hardware error (70) share one read-only RAM block.
+        block, comm, packet_error = self.packet_handler.readTxRx(
+            self.port_handler, motor.id, ADDR_TORQUE_ENABLE,
+            ADDR_HARDWARE_ERROR_STATUS - ADDR_TORQUE_ENABLE + 1)
+        complete = comm == COMM_SUCCESS and len(block) == 7
+        torque = int(block[0]) if complete else None
+        error = int(block[6]) if complete else None
+        if not complete or packet_error or error or torque != 1:
+            self.policy_feedback_fault = True
+            snapshot = {
+                'fault': True, 'motor_id': motor.id,
+                'joint': getattr(motor, 'joint_name', 'unknown'),
+                'hardware_error': error,
+                'error_flags': [name for bit,name in HARDWARE_ERROR_BITS.items()
+                                if error is not None and error & (1 << bit)],
+                'torque': torque,
+                'error_read_comm': int(comm), 'error_read_packet': int(packet_error),
+                'torque_read_comm': int(comm), 'torque_read_packet': int(packet_error),
+                'status_block_complete': complete,
+            }
+            # Read-only evidence; never reboot, clear errors or re-enable torque.
+            for name,address,size in (('voltage_raw',144,2), ('temperature_c',146,1),
+                                       ('position_tick',132,4), ('goal_tick',116,4)):
+                try:
+                    value,result,alert = getattr(self.packet_handler, f'read{size}ByteTxRx')(
+                        self.port_handler,motor.id,address)
+                    snapshot[name] = int(value) if result == COMM_SUCCESS else None
+                except Exception:
+                    snapshot[name] = None
+            self.policy_fault_snapshot = snapshot
+            message = json.dumps(snapshot)
+            self.get_logger().error('Hardware feedback latched OFF: ' + message)
+            pub = getattr(self, 'policy_fault_pub', None)
+            if pub is not None:
+                pub.publish(String(data=message))
+            return
 
     def present_joint_state_callback(self):
         if hasattr(self, "policy_state_reader"):
@@ -953,6 +995,9 @@ class DxlJointStateBridge(Node):
             msg.velocity.append(motor.direction * velocity / self.velocity_raw_per_rad_s)
             msg.effort.append(0.0)
         self.present_joint_state_pub.publish(msg)
+
+        self.latest_policy_positions = (
+            time.monotonic(), dict(zip(msg.name, msg.position)))
 
     def _setup_telemetry_logger(self):
         if GroupSyncRead is None:
