@@ -94,11 +94,11 @@ def enable_hold(bus, motors, states, enabled):
         bus.write(mid, 64, 1, 1)
         if bus.read(mid, 64, 1) != 1:
             raise RuntimeError(f'ID {mid}: torque did not enable')
-    print('Current-position hold ON. Wheels 6/12 unchanged. No posture or zero command sent.')
+    print('Current-position hold ON. Velocity joints unchanged. No posture or zero command sent.')
 
 
 def jog(bus, mid, degrees, enabled, baseline):
-    if mid not in enabled or mid in (6, 12):
+    if mid not in enabled:
         raise ValueError('Hold must be ON; wheel tests are excluded')
     if not math.isfinite(degrees) or not 0 < abs(degrees) <= 2:
         raise ValueError('Use a raw motor step between -2 and +2 degrees')
@@ -143,16 +143,18 @@ def prepare(bus, motors):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port')
+    parser.add_argument('--config', type=Path, default=CONFIG)
     parser.add_argument('--interactive', action='store_true')
     args = parser.parse_args()
-    config = yaml.safe_load(CONFIG.read_text())
+    config_path = args.config.resolve()
+    config = yaml.safe_load(config_path.read_text())
     bus = Bus(args.port or config['bus']['device'], config['bus']['baudrate'])
     enabled = set()
     try:
         states = bus.inspect(config['joints'])
         if not args.interactive:
             return
-        print('Support the robot. Commands: status | prepare | hold | hold-body | jog ID DEG | direction ID +1/-1 | off | quit')
+        print('Support the robot. Commands: status | prepare | hold | hold-body | jog ID DEG | direction ID +1/-1 | zero ID | off | quit')
         print('jog uses raw encoder sign, NOT calibrated URDF sign. direction saves software mapping only.')
         baseline = {}
         while True:
@@ -177,6 +179,17 @@ def main():
                         enabled.remove(mid)
                 elif len(command) == 3 and command[0] == 'jog':
                     jog(bus, int(command[1]), float(command[2]), enabled, baseline)
+                elif len(command) == 2 and command[0] == 'zero':
+                    mid = int(command[1])
+                    motor = next(m for m in config['joints'] if m['id'] == mid)
+                    if motor['control_mode'] != 'position' or not motor.get('direction_checked'):
+                        raise ValueError('Verify direction first; place this joint at URDF zero before saving')
+                    tick = bus.read(mid, 132, 4)
+                    if not 0 <= tick <= 4095:
+                        raise ValueError('Expected single-turn encoder position 0..4095')
+                    motor.update(center_tick=tick, zero_checked=True)
+                    config_path.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False))
+                    print(f'Saved ID {mid} URDF zero={tick}; restart bridge to reload')
                 elif len(command) == 3 and command[0] == 'direction':
                     mid, direction = int(command[1]), int(command[2])
                     if direction not in (-1, 1):
@@ -185,7 +198,7 @@ def main():
                     if mid not in enabled:
                         raise ValueError('Confirm a held position joint after observing its jog')
                     motor.update(direction=direction, direction_checked=True)
-                    CONFIG.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False))
+                    config_path.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False))
                     print(f'Saved ID {mid} direction={direction}; zero remains uncalibrated')
                 else:
                     print('Unknown command')

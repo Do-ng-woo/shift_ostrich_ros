@@ -28,6 +28,7 @@
   <exec_depend>dynamixel_sdk</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-tk</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>
   <exec_depend>gz_ros2_control</exec_depend>

@@ -13,7 +13,7 @@ execute_process(COMMAND /usr/bin/python3 ${CMAKE_CURRENT_SOURCE_DIR}/core/patch_
 if(NOT export_result EQUAL 0)
   message(FATAL_ERROR "Could not prepare Fusion export")
 endif()
-install(DIRECTORY meshes worlds DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY assets meshes worlds DESTINATION share/${PROJECT_NAME})
 install(DIRECTORY web DESTINATION share/${PROJECT_NAME})
 install(DIRECTORY arduino/opencr_dxl_bridge_with_imu DESTINATION share/${PROJECT_NAME}/arduino)
 install(DIRECTORY core DESTINATION share/${PROJECT_NAME}
@@ -23,10 +23,10 @@ install(DIRECTORY core DESTINATION lib/${PROJECT_NAME}
 install(FILES core/gripper_spring.py
   DESTINATION lib/${PROJECT_NAME} RENAME shift_gripper_spring.py)
 install(FILES urdf/shift_ostrich.urdf urdf/shift_ostrich_controlled.urdf urdf/spawn_geometry.json DESTINATION share/${PROJECT_NAME}/urdf)
-install(FILES launch/gazebo.launch.py launch/display.launch.py launch/transform.launch.py launch/hardware_display.launch.py launch/teleop.launch.py launch/ch_policy_hardware.launch.py DESTINATION share/${PROJECT_NAME}/launch)
-install(FILES config/rviz_config.rviz config/hardware_rviz.rviz config/controllers.yaml config/hardware.yaml config/teleop.yaml DESTINATION share/${PROJECT_NAME}/config)
+install(FILES launch/gazebo.launch.py launch/display.launch.py launch/hardware_2.launch.py launch/hardware_2_direction_test.launch.py launch/transform.launch.py launch/hardware_display.launch.py launch/teleop.launch.py launch/ch_policy_hardware.launch.py DESTINATION share/${PROJECT_NAME}/launch)
+install(FILES config/rviz_config.rviz config/hardware_rviz.rviz config/controllers.yaml config/hardware.yaml config/hardware_2.yaml config/teleop.yaml DESTINATION share/${PROJECT_NAME}/config)
 install(DIRECTORY config/motions DESTINATION share/${PROJECT_NAME}/config)
-install(PROGRAMS scripts/j146_policy.py scripts/transform.py scripts/revert.py scripts/ready_posture.py scripts/arm_teleop.py scripts/leader_reader.py scripts/dxl_joint_state_bridge.py scripts/imu_base_tf.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS hardware/calibrate.py assets/lower_body/scripts/hardware_2_direction_test.py scripts/j146_policy.py scripts/transform.py scripts/revert.py scripts/ready_posture.py scripts/arm_teleop.py scripts/leader_reader.py scripts/dxl_joint_state_bridge.py scripts/imu_base_tf.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/web_control.py DESTINATION lib/${PROJECT_NAME})
 install(FILES README.md DESTINATION share/${PROJECT_NAME})
 ament_package()

@@ -25,3 +25,13 @@ Thumbs.db
 # The active robot meshes are required after cloning this package.
 !/meshes/*.stl
 !/meshes/*.STL
+
+!/assets/lower_body/meshes/*.stl
+
+!/assets/lower_body/meshes/*.STL
+
+!/assets/original/meshes/*.stl
+
+!/assets/original/meshes/*.STL
+
+.hardware_2_tools/

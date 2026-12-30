@@ -1,0 +1,154 @@
+hardware_id: 2
+model_asset: lower_body
+bus:
+  device: /dev/opencr
+  baudrate: 1000000
+  protocol_version: 2.0
+calibration_status: direction_verified_zero_unverified
+joints:
+- id: 1
+  joint_name: R_hip_yaw
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 0.0
+  - 1.0
+  direction: -1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 2
+  joint_name: R_hip_roll
+  control_mode: position
+  urdf_axis:
+  - -1.0
+  - 0.0
+  - 0.0
+  direction: -1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 3
+  joint_name: R_hip_pitch
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 1.0
+  - 0.0
+  direction: -1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 4
+  joint_name: R_knee_pitch
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 1.0
+  - 0.0
+  direction: 1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 5
+  joint_name: R_ankle_pitch
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 1.0
+  - 0.0
+  direction: -1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 6
+  joint_name: L_hip_yaw
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 0.0
+  - 1.0
+  direction: -1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 7
+  joint_name: L_hip_roll
+  control_mode: position
+  urdf_axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  direction: 1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 8
+  joint_name: L_hip_pitch
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 1.0
+  - 0.0
+  direction: 1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 9
+  joint_name: L_knee_pitch
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 1.0
+  - 0.0
+  direction: -1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+- id: 10
+  joint_name: L_ankle_pitch
+  control_mode: position
+  urdf_axis:
+  - 0.0
+  - 1.0
+  - 0.0
+  direction: 1
+  direction_checked: true
+  center_tick: null
+  zero_checked: false
+  operating_mode: 3
+  model: XL430-W250
+conversion:
+  ticks_per_rev: 4096
+  tick_per_rad: 651.8986469044033
+  velocity_unit_rad_per_sec: 0.023980823922402087
+  velocity_raw_per_rad_per_sec: 41.7006433385832
+defaults:
+  effort_feedback: load
+  stall_torque_nm: 1.4
+  current_unit_a: 0.00269
+  stall_current_a: 1.0
+  pwm_limit: null
+  position_p_gain: null
+  position_i_gain: null
+  position_d_gain: null
+  profile_acceleration: null
+  profile_velocity: null

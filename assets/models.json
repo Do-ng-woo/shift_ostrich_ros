@@ -1,0 +1,14 @@
+{
+  "default": "original",
+  "models": {
+    "original": {
+      "urdf": "original/urdf/original.urdf",
+      "role": "existing full robot; legacy runtime retains root urdf/ and meshes/",
+      "collision_note": "Missing legacy collision hull files use corresponding original STL geometry in standalone original.urdf only."
+    },
+    "lower_body": {
+      "urdf": "lower_body/urdf/lower_body.urdf",
+      "role": "new separate lower-body training model; existing policy is not retrained by choosing this asset"
+    }
+  }
+}

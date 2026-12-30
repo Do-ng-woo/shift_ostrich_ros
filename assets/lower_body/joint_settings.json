@@ -1,0 +1,189 @@
+{
+  "reference_url": "https://github.com/Do-ng-woo/shift_ostrich_ros",
+  "local_reference": "C:\\Users\\HANSUNG\\Desktop\\shift_ostrich_ros-main\\urdf\\shift_ostrich.urdf",
+  "joints": {
+    "R_hip_yaw": {
+      "axis": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.5235987755982988,
+      "upper_rad": 0.5235987755982988,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -30,
+      "upper_deg": 30,
+      "ready_deg": 0,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "R_hip_roll": {
+      "axis": [
+        -1.0,
+        0.0,
+        -0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.2617993877991494,
+      "upper_rad": 0.2617993877991494,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -15,
+      "upper_deg": 15,
+      "ready_deg": 0,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "R_hip_pitch": {
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.7853981633974483,
+      "upper_rad": 0.5235987755982988,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -45,
+      "upper_deg": 30,
+      "ready_deg": -20,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "R_knee_pitch": {
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.17453292519943295,
+      "upper_rad": 1.4835298641951802,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -10,
+      "upper_deg": 85,
+      "ready_deg": 40,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "R_ankle_pitch": {
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.7853981633974483,
+      "upper_rad": 0.5235987755982988,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -45,
+      "upper_deg": 30,
+      "ready_deg": -20,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "L_hip_yaw": {
+      "axis": [
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.5235987755982988,
+      "upper_rad": 0.5235987755982988,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -30,
+      "upper_deg": 30,
+      "ready_deg": 0,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "L_hip_roll": {
+      "axis": [
+        1.0,
+        -0.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.2617993877991494,
+      "upper_rad": 0.2617993877991494,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -15,
+      "upper_deg": 15,
+      "ready_deg": 0,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "L_hip_pitch": {
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.7853981633974483,
+      "upper_rad": 0.5235987755982988,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -45,
+      "upper_deg": 30,
+      "ready_deg": -20,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "L_knee_pitch": {
+      "axis": [
+        -0.0,
+        1.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.17453292519943295,
+      "upper_rad": 1.4835298641951802,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -10,
+      "upper_deg": 85,
+      "ready_deg": 40,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    },
+    "L_ankle_pitch": {
+      "axis": [
+        -0.0,
+        1.0,
+        0.0
+      ],
+      "type": "revolute",
+      "lower_rad": -0.7853981633974483,
+      "upper_rad": 0.5235987755982988,
+      "limit_status": "user_approved_training_bounds_not_measured",
+      "damping": 0.05,
+      "friction": 0.0,
+      "lower_deg": -45,
+      "upper_deg": 30,
+      "ready_deg": -20,
+      "effort_nm": 1.2,
+      "velocity_rad_s": 5.969026041820607
+    }
+  },
+  "angular_limit_source": "User approved: prior policy target envelope rounded to nearest 5 degrees; training bounds, not measured mechanical stops.",
+  "policy_reference": "shift_ostrich_mjlab-main/common/policy_contract.py",
+  "actuator_reference": "shift_ostrich_mjlab-main/common/robot.py: training effort cap 1.2 Nm; XL430 no-load speed 57 rpm at 11.1 V. Provisional values; new robot actuator unverified."
+}
